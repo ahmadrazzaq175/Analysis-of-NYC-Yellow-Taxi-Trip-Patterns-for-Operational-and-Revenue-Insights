@@ -1,0 +1,15 @@
+# Large datasets and generated outputs
+*.parquet
+*.csv
+*.xlsx
+*.pkl
+*.joblib
+
+# Python/Jupyter artifacts
+__pycache__/
+.ipynb_checkpoints/
+*.py[cod]
+.env
+.venv/
+venv/
+.DS_Store
