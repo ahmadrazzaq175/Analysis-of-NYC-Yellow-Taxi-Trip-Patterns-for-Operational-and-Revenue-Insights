@@ -82,19 +82,37 @@ elif approach=="Clustering":
         st.scatter_chart(sample,x="trip_distance",y="total_amount",color="cluster")
 elif approach=="Time Series":
     check(["tpep_pickup_datetime","total_amount"])
+    st.info("Analisis historis saja. Dataset tersedia untuk Oktober dan Desember 2025; November tidak tersedia, sehingga tidak dilakukan forecasting.")
     daily=db.execute(f"""SELECT CAST(date_trunc('day', try_cast(tpep_pickup_datetime AS TIMESTAMP)) AS DATE) AS date,
-        count(total_amount) AS trips, sum(total_amount) AS revenue
+        count(*) AS trips, sum(total_amount) AS revenue
         FROM {source} WHERE try_cast(tpep_pickup_datetime AS TIMESTAMP) IS NOT NULL
-        GROUP BY 1 ORDER BY 1""").df().set_index("date")
-    daily["trips_7day_avg"]=daily.trips.rolling(7,min_periods=1).mean()
-    st.line_chart(daily[["trips","trips_7day_avg"]])
-    st.line_chart(daily[["revenue"]])
-    st.dataframe(daily.tail(15))
+        GROUP BY 1 ORDER BY 1""").df()
+    if daily.empty:
+        st.warning("Tidak ada data tanggal yang valid.")
+    else:
+        daily["date"]=pd.to_datetime(daily["date"])
+        daily["month"]=daily["date"].dt.strftime("%B %Y")
+        daily=daily.sort_values("date")
+        daily["trips_7day_avg"]=daily.groupby(daily["date"].dt.to_period("M"))["trips"].transform(lambda s:s.rolling(7,min_periods=1).mean())
+        # Reindex to calendar days: dates with no observations remain null, so the plot visibly breaks across missing November.
+        full_index=pd.date_range(daily.date.min(),daily.date.max(),freq="D")
+        plot=daily.set_index("date")[["trips","trips_7day_avg","revenue"]].reindex(full_index)
+        plot.index.name="date"
+        st.subheader("Daily trips (7-day average calculated within each available month)")
+        st.line_chart(plot[["trips","trips_7day_avg"]])
+        st.subheader("Daily revenue")
+        st.line_chart(plot[["revenue"]])
+        monthly=daily.groupby(daily["date"].dt.strftime("%B %Y")).agg(
+            trips=("trips","sum"),revenue=("revenue","sum"),observed_days=("date","nunique")).reset_index(names="month")
+        st.subheader("Monthly comparison — available months only")
+        st.dataframe(monthly,use_container_width=True,hide_index=True)
+        st.caption("The gap for November is intentionally left blank. No values are forecast or interpolated.")
+        st.dataframe(daily.tail(15),use_container_width=True,hide_index=True)
 elif approach=="Classification":
     cols=["trip_distance","duration_min","speed_mph","pickup_hour","is_weekend","passenger_count","RatecodeID","PULocationID","DOLocationID","payment_type","tolls_amount","high_revenue_trip"]
     check(cols)
-    model_name=st.selectbox("Classifier",["Decision Tree","Random Forest","KNN","SVM"])
-    if st.button("Train and evaluate"):
+    st.caption("Keempat algoritma diuji pada sampel dan train/test split yang sama. Model terbaik dipilih berdasarkan F1-score; tabel tetap menampilkan Accuracy, Precision, Recall, dan F1.")
+    if st.button("Compare all 4 classifiers"):
         from sklearn.model_selection import train_test_split
         from sklearn.tree import DecisionTreeClassifier
         from sklearn.ensemble import RandomForestClassifier
@@ -103,18 +121,40 @@ elif approach=="Classification":
         from sklearn.pipeline import make_pipeline
         from sklearn.preprocessing import StandardScaler
         from sklearn.metrics import accuracy_score,precision_score,recall_score,f1_score
-        sample=db.execute(f"SELECT {','.join(cols)} FROM {source} USING SAMPLE reservoir(10000 ROWS)").df().dropna()
+        sample=db.execute(f"SELECT {','.join(cols)} FROM {source} USING SAMPLE reservoir(8000 ROWS)").df().dropna()
+        if len(sample)<100 or sample.high_revenue_trip.nunique()<2:
+            st.error("Sampel tidak cukup atau target hanya memiliki satu kelas. Coba ulangi.")
+            st.stop()
         X=sample[cols[:-1]]; y=sample.high_revenue_trip.astype(int)
         Xtr,Xte,ytr,yte=train_test_split(X,y,test_size=.2,random_state=42,stratify=y)
-        models={"Decision Tree":DecisionTreeClassifier(max_depth=6,random_state=42),
-        "Random Forest":RandomForestClassifier(n_estimators=50,max_depth=10,n_jobs=-1,random_state=42),
-        "KNN":make_pipeline(StandardScaler(),KNeighborsClassifier(n_neighbors=7)),
-        "SVM":make_pipeline(StandardScaler(),SVC(C=1.0))}
-        model=models[model_name]; model.fit(Xtr,ytr); pred=model.predict(Xte)
-        values=[accuracy_score(yte,pred),precision_score(yte,pred,zero_division=0),recall_score(yte,pred,zero_division=0),f1_score(yte,pred,zero_division=0)]
-        metrics=st.columns(4)
-        for col,name,value in zip(metrics,["Accuracy","Precision","Recall","F1"],values):
-            col.metric(name,f"{value:.3f}")
+        models={
+            "Decision Tree":DecisionTreeClassifier(max_depth=6,random_state=42),
+            "Random Forest":RandomForestClassifier(n_estimators=60,max_depth=10,n_jobs=-1,random_state=42),
+            "KNN":make_pipeline(StandardScaler(),KNeighborsClassifier(n_neighbors=7)),
+            "SVM":make_pipeline(StandardScaler(),SVC(C=1.0,kernel="linear"))
+        }
+        rows=[]; fitted={}
+        progress=st.progress(0)
+        status=st.empty()
+        for i,(name,model) in enumerate(models.items(),start=1):
+            status.write(f"Training {name} ({i}/4)...")
+            model.fit(Xtr,ytr); pred=model.predict(Xte); fitted[name]=model
+            rows.append({"Model":name,"Accuracy":accuracy_score(yte,pred),
+                "Precision":precision_score(yte,pred,zero_division=0),
+                "Recall":recall_score(yte,pred,zero_division=0),
+                "F1-score":f1_score(yte,pred,zero_division=0)})
+            progress.progress(i/4)
+        status.empty(); progress.empty()
+        results=pd.DataFrame(rows).sort_values("F1-score",ascending=False).reset_index(drop=True)
+        best_name=results.iloc[0]["Model"]
+        st.success(f"Best model by F1-score: {best_name} (F1 = {results.iloc[0]['F1-score']:.3f})")
+        st.dataframe(results.style.format({c:"{:.3f}" for c in ["Accuracy","Precision","Recall","F1-score"]}),use_container_width=True,hide_index=True)
+        st.subheader("Feature importance — Random Forest")
+        st.caption("Visualisasi ini adalah gambar interpretasi Random Forest untuk bagian laporan; pemilihan model terbaik tetap berdasarkan perbandingan metrik empat algoritma.")
+        rf=fitted["Random Forest"]
+        importance=pd.DataFrame({"Feature":X.columns,"Importance":rf.feature_importances_}).sort_values("Importance",ascending=True).set_index("Feature")
+        st.bar_chart(importance)
+        st.dataframe(importance.sort_values("Importance",ascending=False).round(4),use_container_width=True)
 else:
     cols=["time_slot","is_weekend","passenger_count","payment_type","trip_distance","duration_min","high_revenue_trip"]
     check(cols)
