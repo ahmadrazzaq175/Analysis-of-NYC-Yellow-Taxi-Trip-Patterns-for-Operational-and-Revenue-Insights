@@ -48,7 +48,8 @@ with tabs[2]:
     st.caption('Descriptive daily trend and rolling average, not a trained future forecasting model.')
 with tabs[3]:
     features=['trip_distance','duration_min','speed_mph','pickup_hour','is_weekend','passenger_count','RatecodeID','PULocationID','DOLocationID','payment_type','tolls_amount']
-    data=df[features+['high_revenue_trip']].dropna()\n    data=data.sample(min(20000,len(data)),random_state=42)
+    data=df[features+['high_revenue_trip']].dropna()
+    data=data.sample(min(20000,len(data)),random_state=42)
     model_name=st.selectbox('Classifier',['Decision Tree','Random Forest','KNN','SVM'])
     if st.button('Train and evaluate'):
         X_train,X_test,y_train,y_test=train_test_split(data[features],data.high_revenue_trip.astype(int),test_size=.2,random_state=42,stratify=data.high_revenue_trip)
