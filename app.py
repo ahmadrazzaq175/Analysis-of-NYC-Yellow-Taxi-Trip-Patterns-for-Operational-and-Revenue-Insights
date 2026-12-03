@@ -91,8 +91,16 @@ elif approach=="Classification":
         models={"Decision Tree":DecisionTreeClassifier(max_depth=6,random_state=42),"Random Forest":RandomForestClassifier(n_estimators=50,max_depth=10,n_jobs=-1,random_state=42),"KNN":make_pipeline(StandardScaler(),KNeighborsClassifier(n_neighbors=7)),"SVM":make_pipeline(StandardScaler(),SVC(C=1.0))}
         model=models[model_name]
         model.fit(Xtr,ytr); pred=model.predict(Xte)
-        m=st.columns(4)
-        for col,label,value in zip(m,["Accuracy","Precision","Recall","F1"],[accuracy_score(yte,pred),precision_score(yte,pred,zero_division=0),recall_score(yte,pred,zero_division=0),f1_score(yte,pred,zero_division=0)]): col.metric(label,f"{value:.3f}")
+        metric_names = ["Accuracy", "Precision", "Recall", "F1"]
+        metric_values = [
+            accuracy_score(yte, pred),
+            precision_score(yte, pred, zero_division=0),
+            recall_score(yte, pred, zero_division=0),
+            f1_score(yte, pred, zero_division=0),
+        ]
+        metric_columns = st.columns(4)
+        for metric_column, metric_name, metric_value in zip(metric_columns, metric_names, metric_values):
+            metric_column.metric(metric_name, f"{metric_value:.3f}")
 else:
     check(["time_slot","is_weekend","passenger_count","payment_type","trip_distance","duration_min","high_revenue_trip"])
     st.caption("Association Rules menggunakan Apriori. Tekan tombol untuk menjalankan analisis pada sampel.")
