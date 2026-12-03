@@ -111,54 +111,28 @@ elif approach=="Time Series":
 elif approach=="Classification":
     cols=["trip_distance","duration_min","speed_mph","pickup_hour","is_weekend","passenger_count","RatecodeID","PULocationID","DOLocationID","payment_type","tolls_amount","high_revenue_trip"]
     check(cols)
-    st.caption("Keempat algoritma diuji pada sampel dan train/test split yang sama. Model terbaik dipilih berdasarkan F1-score; tabel tetap menampilkan Accuracy, Precision, Recall, dan F1.")
-    if st.button("Compare all 4 classifiers"):
+    st.caption("Random Forest digunakan untuk mengidentifikasi fitur yang paling berpengaruh dan memprediksi kategori pendapatan perjalanan.")
+    if st.button("Run Random Forest analysis"):
         from sklearn.model_selection import train_test_split
-        from sklearn.tree import DecisionTreeClassifier
         from sklearn.ensemble import RandomForestClassifier
-        from sklearn.neighbors import KNeighborsClassifier
-        from sklearn.svm import SVC
-        from sklearn.pipeline import make_pipeline
-        from sklearn.preprocessing import StandardScaler
-        from sklearn.metrics import accuracy_score,precision_score,recall_score,f1_score
+        cols_model=cols[:-1]
         sample=db.execute(f"SELECT {','.join(cols)} FROM {source} USING SAMPLE reservoir(8000 ROWS)").df().dropna()
         if len(sample)<100 or sample.high_revenue_trip.nunique()<2:
             st.error("Sampel tidak cukup atau target hanya memiliki satu kelas. Coba ulangi.")
             st.stop()
-        X=sample[cols[:-1]]; y=sample.high_revenue_trip.astype(int)
+        X=sample[cols_model]; y=sample.high_revenue_trip.astype(int)
         Xtr,Xte,ytr,yte=train_test_split(X,y,test_size=.2,random_state=42,stratify=y)
-        models={
-            "Decision Tree":DecisionTreeClassifier(max_depth=6,random_state=42),
-            "Random Forest":RandomForestClassifier(n_estimators=60,max_depth=10,n_jobs=-1,random_state=42),
-            "KNN":make_pipeline(StandardScaler(),KNeighborsClassifier(n_neighbors=7)),
-            "SVM":make_pipeline(StandardScaler(),SVC(C=1.0,kernel="linear"))
-        }
-        rows=[]; fitted={}
-        progress=st.progress(0)
-        status=st.empty()
-        for i,(name,model) in enumerate(models.items(),start=1):
-            status.write(f"Training {name} ({i}/4)...")
-            model.fit(Xtr,ytr); pred=model.predict(Xte); fitted[name]=model
-            rows.append({"Model":name,"Accuracy":accuracy_score(yte,pred),
-                "Precision":precision_score(yte,pred,zero_division=0),
-                "Recall":recall_score(yte,pred,zero_division=0),
-                "F1-score":f1_score(yte,pred,zero_division=0)})
-            progress.progress(i/4)
-        status.empty(); progress.empty()
-        results=pd.DataFrame(rows).sort_values("F1-score",ascending=False).reset_index(drop=True)
-        best_name=results.iloc[0]["Model"]
-        st.success(f"Best model by F1-score: {best_name} (F1 = {results.iloc[0]['F1-score']:.3f})")
-        st.dataframe(results.style.format({c:"{:.3f}" for c in ["Accuracy","Precision","Recall","F1-score"]}),use_container_width=True,hide_index=True)
-        rf=fitted["Random Forest"]
+        rf=RandomForestClassifier(n_estimators=60,max_depth=10,n_jobs=-1,random_state=42)
+        with st.spinner("Training Random Forest..."):
+            rf.fit(Xtr,ytr)
         st.session_state["classification_rf_model"]=rf
         st.session_state["classification_rf_features"]=list(X.columns)
         st.session_state["classification_rf_defaults"]=X.median(numeric_only=True).to_dict()
         st.subheader("Feature importance — Random Forest")
-        st.caption("Feature importance menunjukkan kontribusi relatif fitur pada model Random Forest. Nilainya bukan input yang diisi pengguna.")
+        st.caption("Feature importance menunjukkan kontribusi relatif fitur pada model. Nilainya bukan input yang diisi pengguna.")
         importance=pd.DataFrame({"Feature":X.columns,"Importance":rf.feature_importances_}).sort_values("Importance",ascending=True).set_index("Feature")
         st.bar_chart(importance)
         st.dataframe(importance.sort_values("Importance",ascending=False).round(4),use_container_width=True)
-
     if "classification_rf_model" in st.session_state:
         st.subheader("Prediksi kategori pendapatan perjalanan")
         st.caption("Isi karakteristik satu perjalanan. Model Random Forest menggunakan fitur dan target yang sama dengan analisis notebook.")
