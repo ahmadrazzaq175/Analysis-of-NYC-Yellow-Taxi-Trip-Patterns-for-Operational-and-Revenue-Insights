@@ -149,12 +149,49 @@ elif approach=="Classification":
         best_name=results.iloc[0]["Model"]
         st.success(f"Best model by F1-score: {best_name} (F1 = {results.iloc[0]['F1-score']:.3f})")
         st.dataframe(results.style.format({c:"{:.3f}" for c in ["Accuracy","Precision","Recall","F1-score"]}),use_container_width=True,hide_index=True)
-        st.subheader("Feature importance — Random Forest")
-        st.caption("Visualisasi ini adalah gambar interpretasi Random Forest untuk bagian laporan; pemilihan model terbaik tetap berdasarkan perbandingan metrik empat algoritma.")
         rf=fitted["Random Forest"]
+        st.session_state["classification_rf_model"]=rf
+        st.session_state["classification_rf_features"]=list(X.columns)
+        st.session_state["classification_rf_defaults"]=X.median(numeric_only=True).to_dict()
+        st.subheader("Feature importance — Random Forest")
+        st.caption("Feature importance menunjukkan kontribusi relatif fitur pada model Random Forest. Nilainya bukan input yang diisi pengguna.")
         importance=pd.DataFrame({"Feature":X.columns,"Importance":rf.feature_importances_}).sort_values("Importance",ascending=True).set_index("Feature")
         st.bar_chart(importance)
         st.dataframe(importance.sort_values("Importance",ascending=False).round(4),use_container_width=True)
+
+    if "classification_rf_model" in st.session_state:
+        st.subheader("Prediksi kategori pendapatan perjalanan")
+        st.caption("Isi karakteristik satu perjalanan. Model Random Forest menggunakan fitur dan target yang sama dengan analisis notebook.")
+        features=st.session_state["classification_rf_features"]
+        defaults=st.session_state["classification_rf_defaults"]
+        with st.form("rf_trip_prediction_form"):
+            a,b,c=st.columns(3)
+            duration=a.number_input("Durasi (menit)",min_value=0.0,value=float(defaults.get("duration_min",20)),step=1.0)
+            distance=b.number_input("Jarak (mil)",min_value=0.0,value=float(defaults.get("trip_distance",3)),step=0.1)
+            speed=c.number_input("Kecepatan (mph)",min_value=0.0,value=float(defaults.get("speed_mph",10)),step=1.0)
+            d,e,f=st.columns(3)
+            pickup_hour=d.number_input("Jam pickup (0–23)",min_value=0,max_value=23,value=int(round(defaults.get("pickup_hour",12))))
+            weekend=e.selectbox("Hari",options=[0,1],index=int(round(defaults.get("is_weekend",0))),format_func=lambda x:"Weekend" if x==1 else "Weekday")
+            passenger=f.number_input("Jumlah penumpang",min_value=0,max_value=9,value=int(round(defaults.get("passenger_count",1))))
+            g,h,i=st.columns(3)
+            ratecode=g.number_input("RatecodeID",min_value=1,max_value=99,value=max(1,int(round(defaults.get("RatecodeID",1)))))
+            pu=h.number_input("PULocationID",min_value=1,max_value=999,value=max(1,int(round(defaults.get("PULocationID",161)))))
+            do=i.number_input("DOLocationID",min_value=1,max_value=999,value=max(1,int(round(defaults.get("DOLocationID",236)))))
+            j,k=st.columns(2)
+            payment=j.number_input("Payment type",min_value=1,max_value=99,value=max(1,int(round(defaults.get("payment_type",1)))))
+            toll=k.number_input("Tolls (USD)",min_value=0.0,value=float(defaults.get("tolls_amount",0)),step=0.5)
+            predict=st.form_submit_button("Prediksi perjalanan")
+        if predict:
+            values={"trip_distance":distance,"duration_min":duration,"speed_mph":speed,"pickup_hour":pickup_hour,
+                    "is_weekend":weekend,"passenger_count":passenger,"RatecodeID":ratecode,
+                    "PULocationID":pu,"DOLocationID":do,"payment_type":payment,"tolls_amount":toll}
+            row=pd.DataFrame([[values[col] for col in features]],columns=features)
+            model=st.session_state["classification_rf_model"]
+            result=int(model.predict(row)[0])
+            st.success("Prediksi: **High Revenue Trip**" if result==1 else "Prediksi: **Standard Revenue Trip**")
+            if hasattr(model,"predict_proba"):
+                probability=float(model.predict_proba(row)[0][list(model.classes_).index(1)])
+                st.metric("Probabilitas High Revenue",f"{probability:.1%}")
 else:
     cols=["time_slot","is_weekend","passenger_count","payment_type","trip_distance","duration_min","high_revenue_trip"]
     check(cols)
