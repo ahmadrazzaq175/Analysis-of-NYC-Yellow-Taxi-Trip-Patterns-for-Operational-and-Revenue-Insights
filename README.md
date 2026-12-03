@@ -20,3 +20,14 @@ Install dependencies with pip install -r requirements.txt, then run notebook 1 f
 
 ## Source
 NYC TLC Trip Record Data: https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page
+
+
+## Streamlit deployment
+
+The app is in `app.py`. For local testing, install dependencies and run:
+
+```bash
+streamlit run app.py
+```
+
+Before launching, run notebook 1 to create `data/df_clean_taxi_2025.parquet`. For hosted deployment, either include the cleaned data in a permitted private storage mechanism or upload it through the app's Parquet uploader. The dataset is not committed to this public repository. On Streamlit Community Cloud, choose this repository, branch `main`, and main file path `app.py`; the app needs the cleaned Parquet file to display analyses.
